@@ -1,9 +1,9 @@
 name: Météo vélo Nord
 on:
   schedule:
-    # Visé : 6 h 41 et 17 h 41 heure de Paris. GitHub ne connaît que l'UTC :
-    # on déclenche aux deux décalages (hiver UTC+1 / été UTC+2), l'étape « heure » ne garde que le bon.
-    - cron: "41 4,5,15,16 * * *"
+    # Toutes les 3 h : GitHub lance souvent les tâches programmées avec 1 à 7 h de retard et en saute.
+    # Ne pas remettre de contrôle de l'heure : il a fait sauter toutes les mises à jour du 8 au 23/12/2026.
+    - cron: "17 */3 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,26 +16,12 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    outputs:
-      go: ${{ steps.heure.outputs.go }}
     steps:
-      - id: heure
-        name: Vérifier l'heure de Paris
-        run: |
-          h=$(TZ=Europe/Paris date +%H)
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$h" = "06" ] || [ "$h" = "17" ]; then
-            echo "go=1" >> "$GITHUB_OUTPUT"
-          else
-            echo "go=0" >> "$GITHUB_OUTPUT"; echo "Il est ${h} h à Paris : on passe."
-          fi
-      - if: steps.heure.outputs.go == '1'
-        uses: actions/checkout@v4
-      - if: steps.heure.outputs.go == '1'
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - if: steps.heure.outputs.go == '1'
-        name: Générer la page
+      - name: Générer la page
         run: |
           mkdir -p site
           for i in 1 2 3 4 5 6 7 8; do
@@ -44,13 +30,13 @@ jobs:
           done
           test -s site/index.html
           python enveloppe.py site/index.html
-      - if: steps.heure.outputs.go == '1'
-        uses: actions/upload-pages-artifact@v3
+          cp pwa/manifest.webmanifest pwa/sw.js pwa/*.png site/
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: site
   deploy:
     needs: build
-    if: needs.build.outputs.go == '1'
+    if: github.ref == 'refs/heads/main'   # une autre branche : essai sans publier
     runs-on: ubuntu-latest
     environment:
       name: github-pages

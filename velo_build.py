@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Météo vélo Nord : croise plusieurs modèles météo (Open-Meteo) pour trouver
-les meilleurs créneaux de sortie vélo autour d'Armentières et dans les zones voisines.
+les meilleurs créneaux de sortie vélo autour d'Armentières (Nord) et de Vauxrenard (Beaujolais),
+avec les zones voisines de chacun. La page contient les deux régions ; un bouton passe de l'une à l'autre.
 
 Usage : python3 velo_build.py sortie.html [contexte.json] [alertes.json]
   contexte.json (facultatif) : agenda et plan d'entraînement, préparés par la tâche planifiée
@@ -17,7 +18,7 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("Europe/Paris")
 
 # ---------------------------------------------------------------- zones
-# groupe : pour ajouter plus tard d'autres régions (ex. "Sud" : La Grande-Motte, Vauxrenard)
+# groupe : région (voir REGIONS) ; la première zone d'un groupe est son point de départ (heure par heure, distances)
 # mois : None = toute l'année, sinon liste des mois où la zone est affichée (journées longues)
 ZONES = [
     {"k": "armentieres", "vig": ["Nord"], "pays": "france", "nom": "Armentières", "info": "départ maison", "lat": 50.6878, "lon": 2.8806, "detail": True, "mois": None, "groupe": "Nord"},
@@ -33,7 +34,16 @@ ZONES = [
     {"k": "audenarde", "vig": ["oost-vlaanderen","flandre orientale","east flanders","ostflandern"], "pays": "belgium", "nom": "Ardennes flamandes", "info": "Audenarde", "lat": 50.8450, "lon": 3.6050, "mois": [4, 5, 6, 7, 8, 9], "groupe": "Nord"},
     {"k": "zelande", "vig": ["zeeland","zélande"], "pays": "netherlands", "nom": "Zélande (NL)", "info": "Middelburg", "lat": 51.4990, "lon": 3.6140, "mois": [4, 5, 6, 7, 8, 9], "groupe": "Nord"},
     {"k": "breda", "vig": ["noord-brabant","north brabant"], "pays": "netherlands", "nom": "Brabant (NL)", "info": "Breda", "lat": 51.5890, "lon": 4.7760, "mois": [4, 5, 6, 7, 8, 9], "groupe": "Nord"},
+    {"k": "vauxrenard", "vig": ["Rhône"], "pays": "france", "nom": "Vauxrenard", "info": "Beaujolais", "lat": 46.2103, "lon": 4.645, "detail": True, "mois": None, "groupe": "Vauxrenard"},
+    {"k": "monsols", "vig": ["Rhône"], "pays": "france", "nom": "Monsols", "info": "Haut-Beaujolais", "lat": 46.2195, "lon": 4.5201, "mois": None, "groupe": "Vauxrenard"},
+    {"k": "belleville", "vig": ["Rhône"], "pays": "france", "nom": "Belleville", "info": "val de Saône", "lat": 46.1087, "lon": 4.7492, "mois": None, "groupe": "Vauxrenard"},
+    {"k": "macon", "vig": ["Saône-et-Loire"], "pays": "france", "nom": "Mâcon", "info": "bords de Saône", "lat": 46.3141, "lon": 4.8282, "mois": None, "groupe": "Vauxrenard"},
+    {"k": "cluny", "vig": ["Saône-et-Loire"], "pays": "france", "nom": "Cluny", "info": "Voie Verte", "lat": 46.4332, "lon": 4.6585, "mois": None, "groupe": "Vauxrenard"},
+    {"k": "villefranche", "vig": ["Rhône"], "pays": "france", "nom": "Villefranche", "info": "Pierres Dorées", "lat": 45.9897, "lon": 4.7196, "mois": None, "groupe": "Vauxrenard"},
+    {"k": "chatillon", "vig": ["Ain"], "pays": "france", "nom": "Châtillon-sur-Chalaronne", "info": "Dombes", "lat": 46.1183, "lon": 4.9566, "mois": None, "groupe": "Vauxrenard"},
+    {"k": "charolles", "vig": ["Saône-et-Loire"], "pays": "france", "nom": "Charolles", "info": "Charolais", "lat": 46.4345, "lon": 4.2753, "mois": None, "groupe": "Vauxrenard"},
 ]
+REGIONS = [{"k": "nord", "nom": "Nord"}, {"k": "vauxrenard", "nom": "Vauxrenard"}]   # nom = groupe des zones
 
 MODELES = [
     ("meteofrance_seamless", "Météo-France", "AROME / ARPEGE"),
@@ -778,7 +788,7 @@ def series_par_source(H, mode):
 
 # ---------------------------------------------------------------- calcul par zone
 def situation(z, base):
-    """Direction et distance à vol d'oiseau depuis la zone de base (Armentières)."""
+    """Direction et distance à vol d'oiseau depuis la zone de base (la première de la région)."""
     if z is base:
         return ""
     la1, lo1, la2, lo2 = map(math.radians, (base["lat"], base["lon"], z["lat"], z["lon"]))
@@ -1018,18 +1028,9 @@ def occupations(ctx):
 
 
 # ---------------------------------------------------------------- programme
-def main(out, ctx_path=None, al_path=None):
-    maintenant = datetime.now(TZ)
-    ctx = {}
-    if ctx_path and os.path.exists(ctx_path):
-        ctx = json.load(open(ctx_path, encoding="utf-8"))
-    alertes = {"envoyees": {}}
-    if al_path and os.path.exists(al_path):
-        try:
-            alertes = json.load(open(al_path, encoding="utf-8"))
-        except Exception:
-            pass
-    zones = [z for z in ZONES if z["mois"] is None or maintenant.month in z["mois"]]
+def calcule_region(region, ctx, maintenant, envoyees):
+    """Données de la page pour une région. envoyees = jours déjà notifiés {date: heure}, complété sur place."""
+    zones = [z for z in ZONES if z["groupe"] == region["nom"] and (z["mois"] is None or maintenant.month in z["mois"])]
     mode, sources, blocs, erreur = lire_sources(zones)
     MODE["tol"] = 0.0 if mode == "modeles" else TOL_ENS
     vigs, err_vig = lire_vigilances(zones, maintenant)
@@ -1044,19 +1045,20 @@ def main(out, ctx_path=None, al_path=None):
                 jj["day"]["vig"] = [f"{v['niv']} {v['ev']}" for v in vz]
         res.append({"k": z["k"], "nom": z["nom"], "info": z["info"], "sit": situation(z, zones[0]), "detail": bool(z.get("detail")),
                     "jours": days, "creneaux": cr})
-    # alertes : nouveau créneau long, Bon ou Parfait, confiance bonne, dans les 3 jours, à Armentières
-    arm = res[0]
+    # alertes : nouveau créneau long, Bon ou Parfait, confiance bonne, dans les 3 jours, au point de départ
     limite = (maintenant + timedelta(days=2)).strftime("%Y-%m-%d")
     nouvelles = []
-    for c in arm["creneaux"]:
-        if c["type"] == "longue" and c["d"] <= limite and c["conf"] == "bonne" and c["d"] not in alertes["envoyees"]:
+    for c in res[0]["creneaux"]:
+        if c["type"] == "longue" and c["d"] <= limite and c["conf"] == "bonne" and c["d"] not in envoyees:
             if c["d"] not in [n["d"] for n in nouvelles]:
                 nouvelles.append(c)
     for c in nouvelles:
-        alertes["envoyees"][c["d"]] = maintenant.strftime("%Y-%m-%dT%H:%M")
+        envoyees[c["d"]] = maintenant.strftime("%Y-%m-%dT%H:%M")
     hier = (maintenant - timedelta(days=1)).strftime("%Y-%m-%d")
-    alertes["envoyees"] = {d: v for d, v in alertes["envoyees"].items() if d >= hier}
+    for d in [d for d in envoyees if d < hier]:
+        del envoyees[d]
     data = {
+        "k": region["k"], "nom": region["nom"], "base": zones[0]["nom"],
         "maj": maintenant.strftime("%Y-%m-%dT%H:%M"), "mode": mode, "erreur_principale": erreur,
         "sources": [{"k": k, "nom": n, "info": i} for k, n, i in list(sources) + EXTRAS],
         "erreurs_extras": erreurs_extras[:6],
@@ -1068,20 +1070,54 @@ def main(out, ctx_path=None, al_path=None):
         "semaine": (sem := propositions(res, zones, ctx, maintenant, vigs)),
         "bilan": bilan_semaine(sem, maintenant),
         "_": [jj.pop("_hb", None) for z in res for jj in z["jours"]] and None,
-        "zones": res, "alertes": [c["d"] for c in nouvelles], "notifies": sorted(alertes["envoyees"]),
+        "zones": res, "alertes": [c["d"] for c in nouvelles], "notifies": sorted(envoyees),
         "agenda_lu": bool(ctx), "plan_lu": bool(ctx.get("plan")),
     }
+    return data, nouvelles
+
+
+def main(out, ctx_path=None, al_path=None):
+    maintenant = datetime.now(TZ)
+    ctx = {}
+    if ctx_path and os.path.exists(ctx_path):
+        ctx = json.load(open(ctx_path, encoding="utf-8"))
+    alertes = {"envoyees": {}}
+    if al_path and os.path.exists(al_path):
+        try:
+            alertes = json.load(open(al_path, encoding="utf-8"))
+        except Exception:
+            pass
+    regions, nouvelles = [], []
+    for region in REGIONS:
+        cle = "envoyees" if region is REGIONS[0] else "envoyees_" + region["k"]
+        # une région en panne ne doit pas empêcher de publier l'autre
+        for essai in range(3):
+            try:
+                data, nv = calcule_region(region, ctx, maintenant, alertes.setdefault(cle, {}))
+                regions.append(data)
+                nouvelles += [(data["base"], c) for c in nv]
+                print("OK", data["base"], data["mode"], f"({data['erreur_principale']})" if data["erreur_principale"] else "",
+                      sum(len(z["creneaux"]) for z in data["zones"]), "créneaux",
+                      "; ".join(data["erreurs_extras"]))
+                break
+            except Exception as e:
+                print(f"ÉCHEC {region['nom']}, essai {essai + 1} : {e!r}", file=sys.stderr)
+                if essai < 2:
+                    time.sleep(20)
+        else:
+            regions.append({"k": region["k"], "nom": region["nom"], "panne": True, "maj": maintenant.strftime("%Y-%m-%dT%H:%M"),
+                            "base": next(z["nom"] for z in ZONES if z["groupe"] == region["nom"])})
+    if all(d.get("panne") for d in regions):
+        raise SystemExit("Aucune région disponible")
     tpl = globals().get("TEMPLATE") or open("template.html", encoding="utf-8").read()
-    html = tpl.replace("/*__DATA__*/null", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    html = tpl.replace("/*__DATA__*/null", json.dumps(regions, ensure_ascii=False, separators=(",", ":")))
     open(out, "w", encoding="utf-8").write(html)
-    al_out = al_path or "alertes.json"
-    json.dump(alertes, open(al_out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    nb = sum(len(z["creneaux"]) for z in res)
-    print("OK", out, len(html), "octets,", mode, "(" + (erreur or "") + ")" if erreur else "", nb, "créneaux")
+    json.dump(alertes, open(al_path or "alertes.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("OK", out, len(html), "octets")
     jours_fr = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
-    for c in nouvelles:
+    for lieu, c in nouvelles:
         d = datetime.strptime(c["d"], "%Y-%m-%d")
-        print(f"ALERTE {jours_fr[d.weekday()]} {d.day} : {c['al']} – {c['bl']}, {'Parfait' if c['st'] == 'parfait' else 'Bon'}, "
+        print(f"ALERTE {lieu} {jours_fr[d.weekday()]} {d.day} : {c['al']} – {c['bl']}, {'Parfait' if c['st'] == 'parfait' else 'Bon'}, "
               f"rafales max {c['gu']} km/h, {c['tmin']}-{c['tmax']} °C, vent de {c['vent'] or '—'}, chemins {c['bo']}")
 
 
@@ -1089,7 +1125,14 @@ TEMPLATE = r'''<!DOCTYPE html>
 <html lang="fr">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Météo vélo · Nord</title>
+<title>Météo vélo</title>
+<!-- Appli installable (écran d'accueil du téléphone) : fichiers du dossier pwa/ -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#F2F4F3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1412" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js")</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -1109,12 +1152,16 @@ TEMPLATE = r'''<!DOCTYPE html>
   --ground:#0E1412;--surface:#17201D;--ink:#E4ECE8;--muted:#93A39D;--line:#2A3531;
   --gold:#E2A640;--gold-bg:#3A2E17;--good:#4FB67C;--good-bg:#173226;--warn:#E8963F;--warn-bg:#3A2716;
   --bad:#E0625A;--bad-bg:#3B1C1A;--na-bg:#1E2825;--sel:#E4ECE8;--top:#6FAAF5;--top-bg:#152C4A;--occ:#5E6663;}
+[hidden]{display:none!important}
 body{background:var(--ground);color:var(--ink);font:15px/1.5 var(--f-body);margin:0}
 .wrap{max-width:980px;margin:0 auto;padding-inline:16px;padding-block:20px 48px;display:flex;flex-direction:column;gap:28px}
 h1,h2,h3{font-family:var(--f-disp);margin:0;text-wrap:balance;letter-spacing:-.01em}
 h1{font-size:30px;line-height:1.1}h2{font-size:20px}h3{font-size:16px}
 .muted{color:var(--muted)}.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
 header{display:flex;flex-direction:column;gap:6px}
+.lieux{display:flex;gap:4px;padding:4px;margin-block:6px 4px;background:var(--na-bg);border-radius:12px;max-width:420px}
+.lieux button{flex:1;min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:600 16px var(--f-body);cursor:pointer}
+.lieux button[aria-pressed="true"]{background:var(--sel);color:var(--ground)}
 .eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 .stale{background:var(--warn-bg);color:var(--ink);border-radius:8px;padding:8px 12px;font-size:14px}
 .note{background:var(--top-bg);color:var(--ink);border-radius:8px;padding:8px 12px;font-size:14px}
@@ -1202,14 +1249,17 @@ footer{font-size:12.5px}
 
 <div class="wrap">
   <header>
-    <span class="eyebrow">Sorties vélo · Nord</span>
-    <h1>Météo vélo · Armentières</h1>
+    <span class="eyebrow">Sorties vélo</span>
+    <h1>Météo vélo · <span data-base></span></h1>
+    <div class="lieux" id="lieux" role="group" aria-label="Choisir la région"></div>
     <span class="muted" id="maj"></span>
     <div class="stale" id="stale" hidden></div>
     <div class="note" id="modenote" hidden></div>
   </header>
 
-  <section>
+  <div class="empty" id="panne" hidden></div>
+
+  <section data-prev>
     <div class="sec-head">
       <h2>Ta semaine vélo</h2>
       <span class="muted">Pour chaque jour : ce que je te propose, combien de temps tu peux rouler, dans quelle direction partir. Le détail est plus bas.</span>
@@ -1218,7 +1268,7 @@ footer{font-size:12.5px}
     <div id="semaine" style="display:flex;flex-direction:column;gap:10px"></div>
   </section>
 
-  <details class="more"><summary>Créneaux de beau temps et comparaison des zones</summary>
+  <details class="more" data-prev><summary>Créneaux de beau temps et comparaison des zones</summary>
   <section>
     <div class="sec-head">
       <h2>Créneaux de beau temps, 7 prochains jours</h2>
@@ -1230,17 +1280,17 @@ footer{font-size:12.5px}
   <section>
     <div class="sec-head">
       <h2>Comparer les zones</h2>
-      <span class="muted">Verdict de la journée et durée de sortie maximale au beau temps (avec ses horaires), avec la direction et la distance à vol d'oiseau depuis Armentières. « sec 3 h » : pas de beau temps, mais 3 h roulables au sec sous un ciel gris. Ciel : ☀️ dégagé, 🌤️ peu nuageux, ⛅ nuageux, 🌥️ très nuageux, ☁️ couvert. 🌫 : brouillard possible dans la journée. ⚠️ : vigilance météo officielle. Faites glisser le tableau vers la gauche pour voir les jours suivants.</span>
+      <span class="muted">Verdict de la journée et durée de sortie maximale au beau temps (avec ses horaires), avec la direction et la distance à vol d'oiseau depuis <span data-base></span>. « sec 3 h » : pas de beau temps, mais 3 h roulables au sec sous un ciel gris. Ciel : ☀️ dégagé, 🌤️ peu nuageux, ⛅ nuageux, 🌥️ très nuageux, ☁️ couvert. 🌫 : brouillard possible dans la journée. ⚠️ : vigilance météo officielle. Faites glisser le tableau vers la gauche pour voir les jours suivants.</span>
     </div>
     <div class="zones scroll" id="zones"></div>
   </section>
   </details>
 
-  <details class="more"><summary>Armentières heure par heure et tendance à 15 jours</summary>
+  <details class="more" data-prev><summary><span data-base></span> heure par heure et tendance à 15 jours</summary>
 
   <section>
     <div class="sec-head">
-      <h2>Armentières, 3 prochains jours heure par heure</h2>
+      <h2><span data-base></span>, 3 prochains jours heure par heure</h2>
       <span class="muted">Du lever au coucher du soleil. Les heures hachurées sont prises dans ton agenda. Touchez une heure pour le détail.</span>
     </div>
     <div id="hourly" style="display:flex;flex-direction:column;gap:12px"></div>
@@ -1248,7 +1298,7 @@ footer{font-size:12.5px}
 
   <section>
     <div class="sec-head">
-      <h2>Armentières, jours 4 à 7</h2>
+      <h2><span data-base></span>, jours 4 à 7</h2>
       <span class="muted">Matin : du lever à 13 h. Après-midi : de 13 h au coucher.</span>
     </div>
     <div class="halves" id="halves"></div>
@@ -1256,14 +1306,14 @@ footer{font-size:12.5px}
 
   <section>
     <div class="sec-head">
-      <h2>Armentières, jours 8 à 15, tendance</h2>
+      <h2><span data-base></span>, jours 8 à 15, tendance</h2>
       <span class="muted">Indicatif seulement : à cette distance, les modèles se trompent souvent.</span>
     </div>
     <div class="trend" id="trend"></div>
   </section>
   </details>
 
-  <details class="more"><summary>Comment lire la page</summary>
+  <details class="more" data-prev><summary>Comment lire la page</summary>
 
   <section>
     
@@ -1293,9 +1343,32 @@ footer{font-size:12.5px}
 </div>
 
 <script>
-const DATA = /*__DATA__*/null;
+const REGIONS = /*__DATA__*/null;
+// Choix de la région : mémorisé sur le téléphone, changé sans recharger la page (marche aussi sans réseau).
 (function(){
-  if(!DATA){document.getElementById('maj').textContent='Données absentes.';return;}
+  if(!REGIONS){document.getElementById('maj').textContent='Données absentes.';return;}
+  const CLE='velo.region',box=document.getElementById('lieux');
+  let choix=null;try{choix=localStorage.getItem(CLE)}catch(e){}
+  function montre(k){
+    const D=REGIONS.find(r=>r.k===k)||REGIONS[0];
+    box.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===D.k));
+    document.querySelectorAll('[data-base]').forEach(e=>{e.textContent=D.base});
+    ['semaine','creneaux','zones','hourly','halves','trend','bilan','foot','maj'].forEach(i=>document.getElementById(i).replaceChildren());
+    ['stale','modenote'].forEach(i=>{document.getElementById(i).hidden=true});
+    document.querySelectorAll('[data-prev]').forEach(e=>{e.hidden=!!D.panne});
+    const p=document.getElementById('panne');p.hidden=!D.panne;
+    if(D.panne)p.textContent='Les prévisions pour '+D.base+' n\'ont pas pu être lues à la dernière mise à jour. Elles reviendront à la prochaine.';
+    else affiche(D);
+  }
+  REGIONS.forEach(r=>{
+    const b=document.createElement('button');b.type='button';b.dataset.k=r.k;b.textContent=r.nom;
+    b.addEventListener('click',()=>{try{localStorage.setItem(CLE,r.k)}catch(e){}montre(r.k)});
+    box.append(b);
+  });
+  montre(choix);
+})();
+
+function affiche(DATA){
   const $=id=>document.getElementById(id);
   const fmtDay=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'});
   const fmtShort=new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric'});
@@ -1325,7 +1398,7 @@ const DATA = /*__DATA__*/null;
     :`Chaque heure compare jusqu'à ${DATA.sources.length} sources : ${DATA.sources.map(s=>esc(s.nom)).join(', ')}. Yr ne donne l'heure par heure que sur 2 à 3 jours. « Pluie 2/8 » = 2 sources sur 8 prévoient au moins ${num(S.pluie_mm)} mm dans l'heure. Nuages, rafales et température : valeur médiane.`;
 
   const maj=new Date(DATA.maj);
-  $('maj').textContent='Mise à jour le '+cap(fmtDay.format(maj))+' à '+DATA.maj.slice(11,16).replace(':','h')+' · actualisée automatiquement 2 fois par jour';
+  $('maj').textContent='Mise à jour le '+cap(fmtDay.format(maj))+' à '+DATA.maj.slice(11,16).replace(':','h')+' · actualisée automatiquement plusieurs fois par jour';
   const now=new Date();const ageH=(now-maj)/36e5;
   if(ageH>18){$('stale').hidden=false;$('stale').textContent='Attention : ces prévisions datent de plus de '+Math.floor(ageH)+' heures. La mise à jour automatique n\'a peut-être pas tourné.';}
   if(ens){$('modenote').hidden=false;const er=DATA.erreur_principale||'';$('modenote').textContent='Open-Meteo a refusé la requête habituelle ('+(/limit/i.test(er)?'limite quotidienne de requêtes atteinte':er||'erreur')+'). Cette mise à jour utilise les prévisions d\'ensemble : même fiabilité globale, mais pas de détail par modèle.';}
@@ -1479,7 +1552,7 @@ const DATA = /*__DATA__*/null;
   const ag=DATA.agenda_lu?'Agenda Travail et calendrier intervals.icu lus à la mise à jour.':'';
   const exErr=(DATA.erreurs_extras||[]).length?' Sources indisponibles à cette mise à jour : '+DATA.erreurs_extras.map(esc).join(' ; ')+'.':'';
   $('foot').innerHTML='Données : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, <a href="https://www.yr.no/" target="_blank" rel="noopener">Yr / MET Norway</a> (licence CC BY 4.0), <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> (données DWD) — '+DATA.sources.map(m=>esc(m.nom)+' ('+esc(m.info)+')').join(', ')+'.'+exErr+' Certains modèles ne prévoient que 2 à 7 jours : au-delà, le croisement repose sur moins de sources. '+ag;
-})();
+}
 </script>
 '''
 
