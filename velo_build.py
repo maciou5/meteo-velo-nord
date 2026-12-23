@@ -1398,7 +1398,7 @@ function affiche(DATA){
     :`Chaque heure compare jusqu'à ${DATA.sources.length} sources : ${DATA.sources.map(s=>esc(s.nom)).join(', ')}. Yr ne donne l'heure par heure que sur 2 à 3 jours. « Pluie 2/8 » = 2 sources sur 8 prévoient au moins ${num(S.pluie_mm)} mm dans l'heure. Nuages, rafales et température : valeur médiane.`;
 
   const maj=new Date(DATA.maj);
-  $('maj').textContent='Mise à jour le '+cap(fmtDay.format(maj))+' à '+DATA.maj.slice(11,16).replace(':','h')+' · actualisée automatiquement 2 fois par jour';
+  $('maj').textContent='Mise à jour le '+cap(fmtDay.format(maj))+' à '+DATA.maj.slice(11,16).replace(':','h')+' · actualisée automatiquement plusieurs fois par jour';
   const now=new Date();const ageH=(now-maj)/36e5;
   if(ageH>18){$('stale').hidden=false;$('stale').textContent='Attention : ces prévisions datent de plus de '+Math.floor(ageH)+' heures. La mise à jour automatique n\'a peut-être pas tourné.';}
   if(ens){$('modenote').hidden=false;const er=DATA.erreur_principale||'';$('modenote').textContent='Open-Meteo a refusé la requête habituelle ('+(/limit/i.test(er)?'limite quotidienne de requêtes atteinte':er||'erreur')+'). Cette mise à jour utilise les prévisions d\'ensemble : même fiabilité globale, mais pas de détail par modèle.';}
